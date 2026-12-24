@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Asif Akbar · Network & Automation Engineer</title>
+  <meta name="description" content="Asif Akbar, Network & Automation Engineer at Temflo Systems. Step inside a 3D mind and recall the work: a distributed network management system in Go, hydro-plant SCADA, battery-health ML on an STM32, and more." />
+  <meta name="theme-color" content="#05070d" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="canonical" href="https://asifakbarwork.github.io/" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://asifakbarwork.github.io/" />
+  <meta property="og:title" content="Asif Akbar · Inside the mind of a Network & Automation Engineer" />
+  <meta property="og:description" content="Click the brain, step inside, and recall the work: NMS in Go, hydro SCADA, battery-health ML and more." />
+  <meta property="og:image" content="https://asifakbarwork.github.io/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Asif Akbar · Network & Automation Engineer" />
+  <meta name="twitter:image" content="https://asifakbarwork.github.io/og-image.png" />
+
+  <script>
+    // Decide before first paint whether the 3D experience can run, to avoid a flash.
+    (function () {
+      var d = document.documentElement;
+      var gl = false;
+      try { var c = document.createElement('canvas'); gl = !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (e) {}
+      var reduced = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      var wantsClassic = location.hash.indexOf('#/classic') === 0;
+      var forced3d = sessionStorage.getItem('force3d') === '1';
+      d.classList.add('js');
+      if (!gl || wantsClassic || (reduced && !forced3d && location.hash.indexOf('#/memory') !== 0)) d.classList.add('classic-mode');
+      if (!gl) d.classList.add('no-webgl');
+      if (reduced) d.classList.add('reduced-motion');
+    })();
+  </script>
+</head>
+<body>
+  <a class="skip" href="#/classic">Skip to classic résumé</a>
+
+  <!-- 3D experience -->
+  <div id="stage" aria-hidden="true">
+    <canvas id="gl"></canvas>
+    <div id="labels"></div>
+  </div>
+  <div id="veil" aria-hidden="true"></div>
+
+  <!-- Landing HUD -->
+  <div id="hud-landing" class="hud" data-state="intro">
+    <div class="hud-corner tl">
+      <div class="brand"><span class="brand-mark">A<i>·</i>A</span><span class="brand-text">Neural portfolio<br /><b>Cortex scan 01</b></span></div>
+    </div>
+    <nav class="hud-corner tr">
+      <a href="#/classic" class="hud-link">Classic view</a>
+      <a href="#contact" class="hud-link" data-open-contact>Contact</a>
+    </nav>
+    <div class="hud-readout left" aria-hidden="true">
+      <div><span>ROT·Y</span><b id="ro-rot">000.0°</b></div>
+      <div><span>TILT</span><b id="ro-tilt">+00.0°</b></div>
+      <div><span>SIGNAL</span><b id="ro-signal">0.000</b></div>
+      <div><span>SCAN</span><b id="ro-scan">AXIAL 00</b></div>
+      <div class="spark"><canvas id="ro-spark" width="120" height="28"></canvas></div>
+    </div>
+    <div class="hud-readout right" aria-hidden="true">
+      <div><span>SUBJECT</span><b>A. AKBAR</b></div>
+      <div><span>FIELD</span><b>EE / AMU</b></div>
+      <div><span>STATION</span><b>TEMFLO · DELHI-NCR</b></div>
+      <div><span>MEMORIES</span><b id="ro-count">00</b></div>
+    </div>
+    <div class="hud-corner bl" aria-hidden="true">
+      <div class="scalebar"><i></i><span>10 mm</span></div>
+      <div class="hud-small">Sagittal + axial contours · procedural cortex</div>
+    </div>
+    <div class="hero">
+      <p class="hero-kicker">Inside the mind of</p>
+      <h1 class="hero-name">Asif Akbar</h1>
+      <p class="hero-headline">Network &amp; Automation Engineer</p>
+      <button class="enter" id="enter-btn" type="button">
+        <span class="enter-ring" aria-hidden="true"></span>
+        <span class="enter-text">Click the brain to enter</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Interior HUD -->
+  <div id="hud-mind" class="hud out" hidden>
+    <div class="hud-corner tl">
+      <button class="hud-link back" id="surface-btn" type="button"><span aria-hidden="true">←</span> Surface</button>
+      <div class="hud-small mind-title">Cortical memory field · <b id="mind-count">16</b> engrams</div>
+    </div>
+    <nav class="hud-corner tr">
+      <a href="#/classic" class="hud-link">Classic view</a>
+      <a href="#contact" class="hud-link" data-open-contact>Contact</a>
+    </nav>
+    <aside class="index" id="region-index" aria-label="Memory index">
+      <button class="index-toggle" id="index-toggle" type="button" aria-expanded="true">Memory index</button>
+      <div class="index-body" id="index-body"></div>
+    </aside>
+    <div class="mind-hint" id="mind-hint">Drag to look around · Scroll to drift · Click a neuron to recall it</div>
+    <div class="legend" aria-hidden="true">
+      <div><i class="lg-pulse"></i>Action potential · brighter = stronger bond, nearer</div>
+      <div><i class="lg-link"></i>Synapse · shared skills between memories</div>
+    </div>
+  </div>
+
+  <!-- Flashback -->
+  <section id="flashback" class="flashback" tabindex="-1" hidden aria-live="polite" aria-label="Memory flashback">
+    <div class="letterbox top"></div>
+    <div class="letterbox bottom"></div>
+    <div class="fb-inner" id="fb-inner"></div>
+  </section>
+
+  <!-- Contact sheet -->
+  <dialog id="contact" class="contact-sheet">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <p class="hud-small">Open a channel</p>
+    <h2>Let's talk.</h2>
+    <div class="contact-links" id="contact-links"></div>
+  </dialog>
+
+  <!-- Classic résumé: baked in at build time -->
+  <main id="classic" class="classic">
+    <!--CLASSIC-->
+  </main>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

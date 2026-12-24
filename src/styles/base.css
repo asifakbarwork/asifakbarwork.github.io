@@ -1,0 +1,154 @@
+:root {
+  --void: #05070d;
+  --ink: #e8f1ff;
+  --muted: rgba(196, 214, 236, 0.58);
+  --faint: rgba(196, 214, 236, 0.32);
+  --cyan: #7fe7ff;
+  --violet: #a78bfa;
+  --amber: #ffb86b;
+  --cream: #f3e2c7;
+  --serif: 'Instrument Serif', 'Iowan Old Style', Georgia, serif;
+  --sans: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --ease: cubic-bezier(0.7, 0, 0.2, 1);
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--void);
+  color: var(--ink);
+  font-family: var(--sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  min-height: 100vh;
+  overflow: hidden;
+}
+
+html.classic-mode body,
+html:not(.js) body {
+  overflow: auto;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 1.5px solid var(--cyan);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+.skip {
+  position: fixed;
+  left: 12px;
+  top: -60px;
+  z-index: 100;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--void);
+  font: 600 13px var(--sans);
+  text-decoration: none;
+  transition: top 0.2s;
+}
+.skip:focus {
+  top: 12px;
+}
+
+#stage {
+  position: fixed;
+  inset: 0;
+}
+
+#gl {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  touch-action: none;
+}
+
+.labels-layer {
+  position: fixed !important;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+
+body[data-view='mind'] #veil,
+body[data-view='none'] #veil {
+  opacity: 0.35;
+}
+#veil {
+  transition: opacity 1s;
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  background:
+    radial-gradient(ellipse 80% 60% at 50% 45%, transparent 55%, rgba(5, 7, 13, 0.55) 100%),
+    linear-gradient(180deg, rgba(5, 7, 13, 0.35), transparent 18%, transparent 70%, rgba(5, 7, 13, 0.75));
+}
+
+/* The classic résumé replaces everything 3D. Without JS it is simply the page. */
+#classic {
+  display: none;
+}
+html.classic-mode #classic,
+html:not(.js) #classic {
+  display: block;
+}
+html.classic-mode #stage,
+html.classic-mode #veil,
+html.classic-mode .hud,
+html.classic-mode #flashback,
+html:not(.js) #stage,
+html:not(.js) #veil,
+html:not(.js) .hud,
+html:not(.js) #flashback {
+  display: none !important;
+}
+html.no-webgl [data-enter-3d],
+html.no-webgl .c-recall,
+html:not(.js) [data-enter-3d],
+html:not(.js) .c-recall {
+  display: none !important;
+}
+
+/* first paint: fade the stage in */
+#stage,
+.hud {
+  opacity: 0;
+  transition: opacity 1.2s ease;
+}
+body.ready #stage,
+body.ready .hud:not(.out) {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.2s !important;
+  }
+}
