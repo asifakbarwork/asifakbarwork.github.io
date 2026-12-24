@@ -454,9 +454,18 @@
   letter-spacing: 0.2em;
   text-transform: uppercase;
   color: color-mix(in srgb, var(--c) 75%, white);
-  opacity: 0.7;
+  opacity: 0;
+  transform: translateY(-3px);
+  transition: opacity 0.35s, transform 0.35s;
 }
-.nlabel.forming .nl-meta {
+.nlabel.near .nl-meta,
+.nlabel.is-hover .nl-meta,
+.nlabel:focus-visible .nl-meta {
+  opacity: 0.75;
+  transform: none;
+}
+.nlabel.forming.near .nl-meta,
+.nlabel.forming.is-hover .nl-meta {
   animation: blink 1.6s steps(2) infinite;
 }
 @keyframes blink {
@@ -576,4 +585,20 @@
     padding: 7px 11px;
     font-size: 9.5px;
   }
+}
+
+.hero-drag {
+  margin: 12px 0 0;
+  font: 500 9.5px var(--mono);
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--muted);
+  transition: opacity 0.4s;
+}
+body.dragging .hero-drag,
+body.dragging .enter {
+  opacity: 0.25;
+}
+body.dragging {
+  cursor: grabbing;
 }

@@ -14,12 +14,15 @@ export interface MemNode {
   mat: THREE.ShaderMaterial;
   halo: THREE.Sprite;
   ring: THREE.LineLoop;
+  shock: THREE.LineLoop;
   label: CSS2DObject;
   hover: number;
+  lit: number; // 1 = full brightness, lower while another memory is in focus
+  shockT: number; // shockwave progress 0..1, or -1 when idle
   curves: number[];
 }
 
-const FOG = 0.034;
+const FOG = 0.027;
 
 function glowTexture() {
   const c = document.createElement('canvas');
@@ -37,6 +40,25 @@ function glowTexture() {
   return t;
 }
 
+// An out-of-focus speck: a soft disc with a faintly brighter rim, like lens bokeh.
+function bokehTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 62);
+  grd.addColorStop(0, 'rgba(255,255,255,0.35)');
+  grd.addColorStop(0.82, 'rgba(255,255,255,0.45)');
+  grd.addColorStop(0.92, 'rgba(255,255,255,0.7)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.beginPath();
+  g.arc(64, 64, 62, 0, Math.PI * 2);
+  g.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 const somaVert = /* glsl */ `
   varying float vF;
   varying vec3 vP;
@@ -48,6 +70,7 @@ const somaVert = /* glsl */ `
     gl_Position = projectionMatrix * mv;
   }`;
 
+// Membrane in the region's colour, a small warm nucleus, and slow-moving veins.
 const somaFrag = /* glsl */ `
   uniform float uTime, uHover, uSeed, uForming, uDim;
   uniform vec3 uColor;
@@ -55,11 +78,11 @@ const somaFrag = /* glsl */ `
   varying vec3 vP;
   void main() {
     float beat = 0.5 + 0.5 * sin(uTime * 1.7 + uSeed * 6.283);
-    float core = pow(1.0 - vF, 2.2);
-    float veins = smoothstep(0.75, 1.0, sin(vP.x * 14.0 + uTime) * sin(vP.y * 13.0 - uTime * 0.8) * sin(vP.z * 15.0));
-    vec3 c = uColor * (0.45 + 1.1 * pow(vF, 2.0));
-    c += vec3(1.0, 0.93, 0.82) * core * (0.55 + 0.35 * beat + 0.9 * uHover);
-    c += uColor * veins * 0.5;
+    float core = pow(1.0 - vF, 4.0);
+    float veins = smoothstep(0.72, 1.0, sin(vP.x * 14.0 + uTime) * sin(vP.y * 13.0 - uTime * 0.8) * sin(vP.z * 15.0));
+    vec3 c = uColor * (0.12 + 0.78 * pow(vF, 1.4));
+    c += mix(uColor, vec3(1.0, 0.94, 0.86), 0.5) * core * (0.2 + 0.16 * beat + 0.7 * uHover);
+    c += uColor * veins * 0.4;
     float flick = mix(1.0, 0.55 + 0.45 * step(0.35, fract(sin(floor(uTime * 7.0) * 12.9898 + uSeed) * 43758.5453)), uForming);
     gl_FragColor = vec4(c * flick * uDim, 1.0);
   }`;
@@ -84,12 +107,13 @@ const lineVert = /* glsl */ `
   }`;
 
 const lineFrag = /* glsl */ `
-  uniform float uDim;
+  uniform float uDim, uOthers;
   varying float vAlpha;
   varying vec3 vCol;
   varying float vH;
   void main() {
-    gl_FragColor = vec4(vCol * vAlpha * (1.0 + vH * 2.2) * uDim, 1.0);
+    float k = mix(uOthers, 1.0 + 2.2 * uDim, vH);
+    gl_FragColor = vec4(vCol * vAlpha * k * uDim, 1.0);
   }`;
 
 export class Interior {
@@ -99,9 +123,17 @@ export class Interior {
   pulses: Pulses;
   hovered = -1;
   private dust: THREE.Points;
-  private lineUniforms = { uHover: { value: -9 }, uFog: { value: FOG }, uDim: { value: 1 } };
+  private bokeh: THREE.Points;
+  private lineUniforms = {
+    uHover: { value: -9 },
+    uFog: { value: FOG },
+    uDim: { value: 1 },
+    uOthers: { value: 1 },
+  };
   private burstClock = 0;
   private regionLabels: CSS2DObject[] = [];
+  private focused = -1;
+  private othersTarget = 1;
   onSelect?: (id: string) => void;
   onHover?: (index: number) => void;
 
@@ -110,6 +142,15 @@ export class Interior {
     const rv = () => new THREE.Vector3(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1).normalize();
     const regionColour = new Map(regions.map((g) => [g.id, new THREE.Color(g.colour)]));
     const tex = glowTexture();
+    const circle = (seg: number) => {
+      const pts: THREE.Vector3[] = [];
+      for (let i = 0; i < seg; i++) {
+        const a = (i / seg) * Math.PI * 2;
+        pts.push(new THREE.Vector3(Math.cos(a), Math.sin(a), 0));
+      }
+      return new THREE.BufferGeometry().setFromPoints(pts);
+    };
+    const ringGeo = circle(96);
 
     // ── memory neurons ──
     memories.forEach((m, index) => {
@@ -141,24 +182,27 @@ export class Interior {
       this.group.add(hit);
 
       const halo = new THREE.Sprite(
-        new THREE.SpriteMaterial({ map: tex, color: colour, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending }),
+        new THREE.SpriteMaterial({ map: tex, color: colour, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending }),
       );
       halo.scale.setScalar(radius * 7);
       halo.position.copy(pos);
       this.group.add(halo);
 
-      const ringPts: THREE.Vector3[] = [];
-      for (let i = 0; i < 96; i++) {
-        const a = (i / 96) * Math.PI * 2;
-        ringPts.push(new THREE.Vector3(Math.cos(a), Math.sin(a), 0));
-      }
       const ring = new THREE.LineLoop(
-        new THREE.BufferGeometry().setFromPoints(ringPts),
+        ringGeo,
         new THREE.LineBasicMaterial({ color: colour, transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false }),
       );
       ring.position.copy(pos);
       ring.scale.setScalar(radius * 2.1);
       this.group.add(ring);
+
+      const shock = new THREE.LineLoop(
+        ringGeo,
+        new THREE.LineBasicMaterial({ color: new THREE.Color('#ffe2b8'), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }),
+      );
+      shock.position.copy(pos);
+      shock.visible = false;
+      this.group.add(shock);
 
       const el = document.createElement('button');
       el.type = 'button';
@@ -174,7 +218,7 @@ export class Interior {
       label.position.copy(pos).add(new THREE.Vector3(0, -(radius * 1.9 + 0.45), 0));
       this.group.add(label);
 
-      this.nodes.push({ m, index, pos, radius, hit, mat, halo, ring, label, hover: 0, curves: [] });
+      this.nodes.push({ m, index, pos, radius, hit, mat, halo, ring, shock, label, hover: 0, lit: 1, shockT: -1, curves: [] });
     });
 
     for (const g of regions) {
@@ -187,6 +231,26 @@ export class Interior {
       this.group.add(o);
       this.regionLabels.push(o);
     }
+
+    // ── a coloured haze around each region, and faint colour far away ──
+    const haze = (pos: THREE.Vector3, colour: THREE.Color, scale: number, opacity: number) => {
+      const s = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: tex, color: colour, transparent: true, opacity, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }),
+      );
+      s.position.copy(pos);
+      s.scale.setScalar(scale);
+      s.renderOrder = -1;
+      this.group.add(s);
+    };
+    for (const g of regions) {
+      const ms = this.nodes.filter((n) => n.m.region === g.id);
+      const c = ms.reduce((acc, n) => acc.add(n.pos), new THREE.Vector3()).divideScalar(ms.length);
+      const col = regionColour.get(g.id)!;
+      haze(c, col, 15 + ms.length * 1.2, 0.055);
+      for (let k = 0; k < 2; k++) haze(c.clone().add(rv().multiplyScalar(3.5)), col, 9, 0.035);
+    }
+    const deep = [new THREE.Color('#2a5a8a'), new THREE.Color('#4b3a8a'), new THREE.Color('#1f6a6a')];
+    for (let k = 0; k < 7; k++) haze(rv().multiplyScalar(48 + r() * 14), deep[k % 3], 60 + r() * 30, 0.12);
 
     // ── background neurons ──
     const bg: THREE.Vector3[] = [];
@@ -216,16 +280,16 @@ export class Interior {
     });
     this.group.add(bgMesh);
 
-    // ── dendrites ──
+    // ── dendrites (thin lines) ──
     const LP: number[] = [], LA: number[] = [], LC: number[] = [], LEa: number[] = [], LEb: number[] = [];
-    const push = (p: THREE.Vector3, q2: THREE.Vector3, a0: number, a1: number, col: THREE.Color) => {
+    const push = (p: THREE.Vector3, q2: THREE.Vector3, a0: number, a1: number, col: THREE.Color, owner: number) => {
       LP.push(p.x, p.y, p.z, q2.x, q2.y, q2.z);
       LA.push(a0, a1);
       LC.push(col.r, col.g, col.b, col.r, col.g, col.b);
-      LEa.push(-5, -5);
+      LEa.push(owner, owner);
       LEb.push(-5, -5);
     };
-    const grow = (o: THREE.Vector3, dir: THREE.Vector3, len: number, depth: number, a0: number, col: THREE.Color) => {
+    const grow = (o: THREE.Vector3, dir: THREE.Vector3, len: number, depth: number, a0: number, col: THREE.Color, owner: number) => {
       const steps = 5 + Math.floor(len * 2.5);
       const step = len / steps;
       const p = o.clone();
@@ -233,9 +297,9 @@ export class Interior {
       for (let i = 0; i < steps; i++) {
         d.add(rv().multiplyScalar(0.42)).normalize();
         const q2 = p.clone().addScaledVector(d, step);
-        push(p, q2, a0 * (1 - i / steps), a0 * (1 - (i + 1) / steps), col);
+        push(p, q2, a0 * (1 - i / steps), a0 * (1 - (i + 1) / steps), col, owner);
         if (depth > 0 && r() < 0.24) {
-          grow(q2, d.clone().add(rv().multiplyScalar(0.9)).normalize(), len * 0.55 * (1 - i / steps), depth - 1, a0 * 0.75 * (1 - i / steps), col);
+          grow(q2, d.clone().add(rv().multiplyScalar(0.9)).normalize(), len * 0.55 * (1 - i / steps), depth - 1, a0 * 0.75 * (1 - i / steps), col, owner);
         }
         p.copy(q2);
       }
@@ -245,7 +309,7 @@ export class Interior {
       const branches = n.m.hub ? 11 : 7;
       for (let b = 0; b < branches; b++) {
         const dir = rv();
-        grow(n.pos.clone().addScaledVector(dir, n.radius * 0.9), dir, (n.m.hub ? 2.6 : 1.7) + r() * 1.2, 2, 0.55, col);
+        grow(n.pos.clone().addScaledVector(dir, n.radius * 0.9), dir, (n.m.hub ? 2.6 : 1.7) + r() * 1.2, 2, 0.55, col, n.index);
       }
     }
     for (const p of bg) {
@@ -253,7 +317,7 @@ export class Interior {
       const branches = 2 + Math.floor(r() * 3);
       for (let b = 0; b < branches; b++) {
         const dir = rv();
-        grow(p.clone().addScaledVector(dir, 0.1), dir, 0.6 + r() * 1.1, 1, 0.3, col);
+        grow(p.clone().addScaledVector(dir, 0.1), dir, 0.6 + r() * 1.1, 1, 0.3, col, -5);
       }
     }
 
@@ -271,10 +335,11 @@ export class Interior {
       const id = this.curves.push(c) - 1;
       if (a >= 0) this.nodes[a].curves.push(id);
       if (b >= 0) this.nodes[b].curves.push(id);
+      const taper = (t: number) => 0.55 + 0.45 * Math.sin(t * Math.PI);
+
       const colA = mem ? new THREE.Color('#ffcf9a') : cA;
       for (let i = 0; i < n - 1; i++) {
         const t0 = i / (n - 1), t1 = (i + 1) / (n - 1);
-        const taper = (t: number) => 0.55 + 0.45 * Math.sin(t * Math.PI);
         const base = mem ? 0.1 + 0.32 * weight : 0.07;
         LP.push(pts[i].x, pts[i].y, pts[i].z, pts[i + 1].x, pts[i + 1].y, pts[i + 1].z);
         LA.push(base * taper(t0), base * taper(t1));
@@ -290,10 +355,9 @@ export class Interior {
       addCurve(this.nodes[l.a].pos, this.nodes[l.b].pos, l.weight / maxW, true, l.a, l.b);
     }
     // background wiring: each neuron to its two nearest neighbours
-    const all = [...bg];
     const seen = new Set<string>();
     bg.forEach((p, i) => {
-      const near = all
+      const near = bg
         .map((q2, j) => ({ j, d: p.distanceTo(q2) }))
         .filter((x) => x.j !== i && x.d < 7.5)
         .sort((x, y) => x.d - y.d)
@@ -302,7 +366,7 @@ export class Interior {
         const key = i < j ? `${i}-${j}` : `${j}-${i}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        addCurve(p, all[j], 0, false, -1, -1);
+        addCurve(p, bg[j], 0, false, -1, -1);
       }
     });
     // every memory sits inside the network: wire it to its three nearest background neurons
@@ -334,8 +398,7 @@ export class Interior {
     );
 
     // ── action potentials ──
-    const ambient = q.tier === 'high' ? 620 : 300;
-    this.pulses = new Pulses(this.curves, ambient);
+    this.pulses = new Pulses(this.curves, q.tier === 'high' ? 0.4 : 0.25);
     this.group.add(this.pulses.points);
 
     // ── dust ──
@@ -351,6 +414,27 @@ export class Interior {
       new THREE.PointsMaterial({ color: 0x6f8fb8, size: 0.06, sizeAttenuation: true, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }),
     );
     this.group.add(this.dust);
+
+    // ── bokeh: big, faint, out-of-focus specks that drift past near the camera ──
+    const bn = q.tier === 'high' ? 70 : 34;
+    const bp = new Float32Array(bn * 3);
+    for (let i = 0; i < bn; i++) rv().multiplyScalar(4 + 34 * Math.sqrt(r())).toArray(bp, i * 3);
+    const bgeo = new THREE.BufferGeometry();
+    bgeo.setAttribute('position', new THREE.BufferAttribute(bp, 3));
+    this.bokeh = new THREE.Points(
+      bgeo,
+      new THREE.PointsMaterial({
+        map: bokehTexture(),
+        color: 0x9fc8ff,
+        size: 0.85,
+        sizeAttenuation: true,
+        transparent: true,
+        opacity: 0.045,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    this.group.add(this.bokeh);
   }
 
   setPixelRatio(px: number) {
@@ -359,16 +443,43 @@ export class Interior {
 
   setHover(index: number) {
     if (index === this.hovered) return;
+    if (this.focused >= 0 && index !== this.focused) return; // a recall holds the light
     this.hovered = index;
     this.lineUniforms.uHover.value = index < 0 ? -9 : index;
     this.burstClock = 0;
     this.onHover?.(index);
   }
 
+  /**
+   * Holds the light on one memory while it is recalled: the others and their wiring fade
+   * back, and beams converge on it. Pass -1 to release.
+   */
+  focus(index: number) {
+    if (index < 0) {
+      this.focused = -1;
+      this.othersTarget = 1;
+      this.setHover(-1);
+      return;
+    }
+    this.focused = -1;
+    this.setHover(index);
+    this.focused = index;
+    this.othersTarget = 0.28;
+    const n = this.nodes[index];
+    this.pulses.fire(n.curves, index, true);
+  }
+
+  /** A ring of light that expands from the neuron: the moment of recall. */
+  shockwave(index: number) {
+    const n = this.nodes[index];
+    n.shockT = 0;
+    n.shock.visible = true;
+  }
+
   /** Dims the whole field (used behind a flashback). */
   set dim(v: number) {
     this.lineUniforms.uDim.value = v;
-    for (const n of this.nodes) n.mat.uniforms.uDim.value = v;
+    for (const n of this.nodes) n.mat.uniforms.uDim.value = v * n.lit;
     this.pulses.uniforms.uGain.value = v;
   }
 
@@ -378,30 +489,51 @@ export class Interior {
   }
 
   update(t: number, dt: number, camera: THREE.Camera, labelsOn: boolean) {
-    if (this.hovered >= 0) {
+    const o = this.lineUniforms.uOthers;
+    o.value += (this.othersTarget - o.value) * Math.min(1, dt * 3);
+
+    if (this.hovered >= 0 && this.focused < 0) {
       this.burstClock -= dt;
       if (this.burstClock <= 0) {
         this.pulses.fire(this.nodes[this.hovered].curves, this.hovered);
-        this.burstClock = 0.55;
+        this.burstClock = 1.1;
       }
     }
     this.pulses.update(dt);
     this.dust.rotation.y += dt * 0.004;
+    this.bokeh.rotation.y -= dt * 0.006;
 
+    const dimAll = this.lineUniforms.uDim.value;
     for (const n of this.nodes) {
       const target = n.index === this.hovered ? 1 : 0;
       n.hover += (target - n.hover) * Math.min(1, dt * 6);
+      const litTarget = this.focused < 0 || n.index === this.focused ? 1 : 0.3;
+      n.lit += (litTarget - n.lit) * Math.min(1, dt * 3);
       n.mat.uniforms.uTime.value = t;
       n.mat.uniforms.uHover.value = n.hover;
-      (n.halo.material as THREE.SpriteMaterial).opacity = 0.32 + 0.45 * n.hover;
+      n.mat.uniforms.uDim.value = dimAll * n.lit;
+      (n.halo.material as THREE.SpriteMaterial).opacity = (0.24 + 0.4 * n.hover) * n.lit;
       n.ring.quaternion.copy(camera.quaternion);
       n.ring.scale.setScalar(n.radius * (2.1 + 0.5 * n.hover + 0.06 * Math.sin(t * 2 + n.index)));
-      (n.ring.material as THREE.LineBasicMaterial).opacity = 0.18 + 0.5 * n.hover;
+      (n.ring.material as THREE.LineBasicMaterial).opacity = (0.18 + 0.5 * n.hover) * n.lit;
+      if (n.shockT >= 0) {
+        n.shockT += dt / 1.1;
+        const k = Math.min(1, n.shockT);
+        const e = 1 - Math.pow(1 - k, 3);
+        n.shock.quaternion.copy(camera.quaternion);
+        n.shock.scale.setScalar(n.radius * (2 + 14 * e));
+        (n.shock.material as THREE.LineBasicMaterial).opacity = 0.9 * (1 - k);
+        if (k >= 1) {
+          n.shockT = -1;
+          n.shock.visible = false;
+        }
+      }
       const d = camera.position.distanceTo(n.pos);
-      const o = labelsOn ? Math.max(n.hover, Math.min(1, Math.max(0.22, (34 - d) / 16))) : 0;
-      n.label.element.style.opacity = o.toFixed(2);
-      n.label.element.style.pointerEvents = o > 0.3 ? 'auto' : 'none';
+      const op = labelsOn ? Math.max(n.hover, Math.min(1, Math.max(0.55, (36 - d) / 14))) : 0;
+      n.label.element.style.opacity = op.toFixed(2);
+      n.label.element.style.pointerEvents = op > 0.3 ? 'auto' : 'none';
       n.label.element.classList.toggle('is-hover', n.hover > 0.5);
+      n.label.element.classList.toggle('near', d < 15);
     }
     for (const l of this.regionLabels) {
       const d = camera.position.distanceTo(l.position);

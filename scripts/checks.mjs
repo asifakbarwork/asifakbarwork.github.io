@@ -33,7 +33,7 @@ await probe('bad id       ', gl, {}, base + '#/memory/nope');
 const b = await chromium.launch({ channel: 'chrome', args: gl });
 const p = await (await b.newContext({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 })).newPage();
 await p.goto(base);
-await p.addStyleTag({ content: '.hud-readout,.hud-corner.tr,.hud-corner.bl,.enter{display:none!important}' });
+await p.addStyleTag({ content: '.hud-readout,.hud-corner.tr,.hud-corner.bl,.enter,.hero-drag{display:none!important}' });
 await wait(6000);
 await p.screenshot({ path: 'public/og-image.png' });
 await b.close();

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { rng } from './noise';
 
 export interface Curve {
   pts: Float32Array; // sampled points, xyz…
@@ -11,17 +12,22 @@ export interface Curve {
   b: number;
 }
 
-const TRAIL = 5;
+// A beam is a short comet: a bright head and a trail of overlapping points behind it.
+const TRAIL = 12;
+const SPACING = 0.085; // world units between trail points
 const AMBER = new THREE.Color('#ffb86b');
 const PALE = new THREE.Color('#9fe9ff');
 const WHITE = new THREE.Color('#fff2dc');
 
-// Action potentials: bright points racing along synapses, each with its own speed and
-// strength. Strong bonds fire more often and brighter; brightness also falls off with the
-// camera's distance, so near activity reads as near.
+// Action potentials. Every bond between two memories carries two beams half a cycle
+// apart, so while one arrives the next is already on its way and the path is never dark.
+// A bond from a memory into the background carries one beam, and only some background
+// links carry one at all, dimmer and slower. Strong bonds glow brighter; brightness also
+// falls off with the camera's distance, so near activity reads as near.
 export class Pulses {
   points: THREE.Points;
   private curves: Curve[];
+  private lanes: number; // steady beams; burst beams follow
   private total: number;
   private cur: Int32Array;
   private t: Float32Array;
@@ -29,22 +35,39 @@ export class Pulses {
   private dir: Int8Array;
   private inten: Float32Array;
   private size: Float32Array;
-  private delay: Float32Array;
+  private wait: Float32Array; // pause before (re)starting; Infinity = idle burst slot
+  private pause: Float32Array; // pause between runs on this lane
   private burst: Uint8Array;
-  private col: Float32Array; // per pulse rgb
+  private col: Float32Array;
   private pos: Float32Array;
   private aI: Float32Array;
   private aS: Float32Array;
   private aC: Float32Array;
-  private cdf: Float32Array;
-  private ambient: number;
-  private rand = Math.random;
   uniforms = { uPx: { value: 1 }, uNear: { value: 4 }, uFar: { value: 46 }, uGain: { value: 1 } };
 
-  constructor(curves: Curve[], ambient: number, burstPool = 72) {
+  constructor(curves: Curve[], bgShare: number, burstPool = 64) {
     this.curves = curves;
-    this.ambient = ambient;
-    this.total = ambient + burstPool;
+    const r = rng(7);
+
+    // plan the steady lanes
+    type Lane = { c: number; phase: number; speed: number; dir: number; I: number; size: number; pause: number; col: THREE.Color };
+    const plan: Lane[] = [];
+    curves.forEach((c, ci) => {
+      const dir = r() < 0.5 ? 1 : -1;
+      if (c.mem) {
+        const v = 2.4 + 1.6 * c.weight; // world units per second
+        const I = (1.25 + 0.75 * c.weight) * (c.forming ? 0.5 : 1);
+        const size = 1.35 + 0.9 * c.weight;
+        for (let k = 0; k < 2; k++) plan.push({ c: ci, phase: k * 0.5, speed: v / c.len, dir, I, size, pause: 0, col: AMBER });
+      } else if (c.a >= 0) {
+        plan.push({ c: ci, phase: r(), speed: (2 + r()) / c.len, dir: 1, I: 0.7 * (c.forming ? 0.5 : 1), size: 1.05, pause: 0.6 + r() * 1.4, col: AMBER });
+      } else if (r() < bgShare) {
+        plan.push({ c: ci, phase: r(), speed: (1.3 + r() * 1.4) / c.len, dir, I: 0.32 + r() * 0.3, size: 0.75 + r() * 0.4, pause: 1 + r() * 4, col: r() < 0.15 ? AMBER : PALE });
+      }
+    });
+
+    this.lanes = plan.length;
+    this.total = plan.length + burstPool;
     const n = this.total;
     this.cur = new Int32Array(n);
     this.t = new Float32Array(n);
@@ -52,26 +75,24 @@ export class Pulses {
     this.dir = new Int8Array(n);
     this.inten = new Float32Array(n);
     this.size = new Float32Array(n);
-    this.delay = new Float32Array(n);
+    this.wait = new Float32Array(n);
+    this.pause = new Float32Array(n);
     this.burst = new Uint8Array(n);
     this.col = new Float32Array(n * 3);
-
-    // weighted choice of curves: memory bonds fire far more often than background ones
-    this.cdf = new Float32Array(curves.length);
-    let acc = 0;
-    curves.forEach((c, i) => {
-      acc += c.mem ? 1.5 + c.weight * 6 : 0.55;
-      this.cdf[i] = acc;
+    plan.forEach((l, i) => {
+      this.cur[i] = l.c;
+      this.t[i] = l.phase * this.cycle(l.c);
+      this.speed[i] = l.speed;
+      this.dir[i] = l.dir;
+      this.inten[i] = l.I;
+      this.size[i] = l.size;
+      this.pause[i] = l.pause;
+      this.wait[i] = l.pause ? r() * l.pause : 0;
+      this.col.set([l.col.r, l.col.g, l.col.b], i * 3);
     });
-    for (let i = 0; i < n; i++) {
-      if (i < ambient) {
-        this.spawn(i);
-        this.t[i] = this.rand();
-        this.delay[i] = this.rand() * 2;
-      } else {
-        this.delay[i] = Infinity;
-        this.burst[i] = 1;
-      }
+    for (let i = this.lanes; i < n; i++) {
+      this.wait[i] = Infinity;
+      this.burst[i] = 1;
     }
 
     const pts = n * TRAIL;
@@ -98,7 +119,7 @@ export class Pulses {
             vec4 mv = modelViewMatrix * vec4(position, 1.0);
             float d = -mv.z;
             float near = smoothstep(uFar, uNear, d);
-            vI = aI * (0.12 + 0.88 * near);
+            vI = aI * (0.14 + 0.86 * near);
             vC = aC;
             gl_PointSize = aS * uPx * 70.0 / max(d, 0.5);
             gl_Position = projectionMatrix * mv;
@@ -110,7 +131,7 @@ export class Pulses {
             float r = length(gl_PointCoord - 0.5);
             float a = smoothstep(0.5, 0.0, r);
             a *= a;
-            vec3 c = mix(vC, vec3(1.0), smoothstep(0.25, 0.0, r) * 0.7);
+            vec3 c = mix(vC, vec3(1.0), smoothstep(0.22, 0.0, r) * 0.75);
             gl_FragColor = vec4(c * a * vI * uGain, 1.0);
           }`,
         transparent: true,
@@ -121,44 +142,30 @@ export class Pulses {
     this.points.frustumCulled = false;
   }
 
-  private pick() {
-    const x = this.rand() * this.cdf[this.cdf.length - 1];
-    let lo = 0, hi = this.cdf.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (this.cdf[mid] < x) lo = mid + 1; else hi = mid;
-    }
-    return lo;
+  /** Length of one run in curve parameter units: the path plus the beam's own tail. */
+  private cycle(c: number) {
+    return 1 + (TRAIL * SPACING) / this.curves[c].len;
   }
 
-  private spawn(i: number, curve = this.pick(), from?: number) {
-    const c = this.curves[curve];
-    this.cur[i] = curve;
-    this.t[i] = 0;
-    // physical speed in world units per second
-    const v = c.mem ? 3 + this.rand() * 6 : 2 + this.rand() * 4.5;
-    this.speed[i] = v / c.len;
-    this.dir[i] = from === undefined ? (this.rand() < 0.5 ? 1 : -1) : from === c.a ? 1 : -1;
-    let I = c.mem ? 0.55 + 0.75 * c.weight + this.rand() * 0.3 : 0.18 + this.rand() * 0.42;
-    if (c.forming) I *= 0.45;
-    this.inten[i] = I;
-    this.size[i] = c.mem ? 1.1 + c.weight * 1.3 + this.rand() * 0.5 : 0.6 + this.rand() * 0.7;
-    const colr = c.mem ? AMBER : this.rand() < 0.2 ? AMBER : PALE;
-    this.col[i * 3] = colr.r; this.col[i * 3 + 1] = colr.g; this.col[i * 3 + 2] = colr.b;
-  }
-
-  /** Fires a volley of bright pulses outward along the given curves. */
-  fire(curveIds: number[], fromNode: number) {
+  /**
+   * Fires one bright beam along each given curve. Outbound beams leave `node`;
+   * inbound ones (a recall) arrive at it.
+   */
+  fire(curveIds: number[], node: number, inbound = false) {
     let k = 0;
-    for (let i = this.ambient; i < this.total && k < curveIds.length; i++) {
-      if (this.delay[i] !== Infinity) continue;
-      const curve = curveIds[k++];
-      this.spawn(i, curve, fromNode);
-      this.speed[i] *= 1.8;
-      this.inten[i] = 1.9;
-      this.size[i] = 2.6;
-      this.col[i * 3] = WHITE.r; this.col[i * 3 + 1] = WHITE.g; this.col[i * 3 + 2] = WHITE.b;
-      this.delay[i] = 0;
+    for (let i = this.lanes; i < this.total && k < curveIds.length; i++) {
+      if (this.wait[i] !== Infinity) continue;
+      const ci = curveIds[k++];
+      const c = this.curves[ci];
+      const fromA = c.a === node;
+      this.cur[i] = ci;
+      this.t[i] = 0;
+      this.speed[i] = (inbound ? 9 : 6.5) / c.len;
+      this.dir[i] = fromA !== inbound ? 1 : -1;
+      this.inten[i] = inbound ? 2.2 : 1.7;
+      this.size[i] = 2.3;
+      this.col.set([WHITE.r, WHITE.g, WHITE.b], i * 3);
+      this.wait[i] = 0;
     }
   }
 
@@ -166,28 +173,33 @@ export class Pulses {
     const { pos, aI, aS, aC } = this;
     for (let i = 0; i < this.total; i++) {
       const base = i * TRAIL;
-      if (this.delay[i] > 0) {
-        this.delay[i] -= dt;
+      if (this.wait[i] > 0) {
+        if (this.wait[i] !== Infinity) this.wait[i] -= dt;
         for (let k = 0; k < TRAIL; k++) aI[base + k] = 0;
         continue;
       }
+      const ci = this.cur[i];
+      const c = this.curves[ci];
       this.t[i] += this.speed[i] * dt;
-      if (this.t[i] > 1 + 0.12) {
+      const L = this.cycle(ci);
+      if (this.t[i] > L) {
         if (this.burst[i]) {
-          this.delay[i] = Infinity;
-        } else {
-          this.spawn(i);
-          this.delay[i] = this.rand() * 1.6; // refractory period
+          this.wait[i] = Infinity;
+          for (let k = 0; k < TRAIL; k++) aI[base + k] = 0;
+          continue;
         }
-        for (let k = 0; k < TRAIL; k++) aI[base + k] = 0;
-        continue;
+        this.t[i] -= L;
+        if (this.pause[i]) this.wait[i] = this.pause[i] * (0.5 + Math.random());
       }
-      const c = this.curves[this.cur[i]];
-      const gap = 0.6 / c.len; // trail spacing in world units
+      const gap = SPACING / c.len;
+      const cr = this.col[i * 3], cg = this.col[i * 3 + 1], cb = this.col[i * 3 + 2];
       for (let k = 0; k < TRAIL; k++) {
         const j = base + k;
         let tk = this.t[i] - k * gap;
-        if (tk < 0 || tk > 1) { aI[j] = 0; continue; }
+        if (tk < 0 || tk > 1) {
+          aI[j] = 0;
+          continue;
+        }
         if (this.dir[i] < 0) tk = 1 - tk;
         const f = tk * (c.n - 1);
         const s = Math.min(c.n - 2, Math.floor(f));
@@ -197,9 +209,12 @@ export class Pulses {
         pos[j * 3 + 1] = p[s * 3 + 1] + (p[s * 3 + 4] - p[s * 3 + 1]) * u;
         pos[j * 3 + 2] = p[s * 3 + 2] + (p[s * 3 + 5] - p[s * 3 + 2]) * u;
         const fall = 1 - k / TRAIL;
-        aI[j] = this.inten[i] * fall * fall;
-        aS[j] = this.size[i] * (0.45 + 0.55 * fall);
-        aC[j * 3] = this.col[i * 3]; aC[j * 3 + 1] = this.col[i * 3 + 1]; aC[j * 3 + 2] = this.col[i * 3 + 2];
+        // the trail points overlap, so each carries only part of the beam's light
+        aI[j] = this.inten[i] * (k === 0 ? 0.9 : 0.42 * fall * fall);
+        aS[j] = this.size[i] * (k === 0 ? 1.15 : 0.35 + 0.6 * fall);
+        aC[j * 3] = cr;
+        aC[j * 3 + 1] = cg;
+        aC[j * 3 + 2] = cb;
       }
     }
     const g = this.points.geometry;

@@ -26,19 +26,33 @@ Every word and number lives in **`src/data/memories.ts`**:
   out, metrics (counted up on screen), tech, related memories and position in space.
 - Links on a memory: `links: [{ label: 'GitHub', href: 'https://…' }]`.
 
-### Add photos (Battery Health project)
+### Photos, certificates and screenshots
 
-Put images in `public/memories/battery/` and give each gallery slot a `src`:
+Each memory can carry a `gallery`. Images live in `public/memories/<id>/` as WebP, each
+with a small `-sm.webp` thumbnail beside it (the page shows the thumbnail and opens the
+full image in a viewer):
 
 ```ts
 gallery: [
-  { src: '/memories/battery/certificate.jpg', caption: 'Award certificate' },
-  { src: '/memories/battery/hardware.jpg', caption: 'The hardware' },
-  { src: '/memories/battery/expo.jpg', caption: 'At Expo 2.0' },
+  { src: '/memories/battery/hardware.webp', kind: 'photo', caption: 'The working prototype' },
+  { src: '/memories/battery/certificate.webp', kind: 'document', caption: 'Certificate of Excellence' },
+  { src: '/memories/nms/dashboard.webp', kind: 'screen', caption: 'The Dashboard' },
 ],
+galleryNote: 'Screens from the NMS web app, running on generated demo data.',
 ```
 
-Any memory can have a `gallery` the same way.
+`kind: 'screen'` draws the image in a small window frame, and the first screen is shown
+large. To make the two sizes from a photo (Pillow):
+
+```py
+from PIL import Image, ImageOps
+im = ImageOps.exif_transpose(Image.open('photo.jpg')).convert('RGB')
+a = im.copy(); a.thumbnail((1800, 1800)); a.save('name.webp', quality=84)
+b = im.copy(); b.thumbnail((720, 720)); b.save('name-sm.webp', quality=78)
+```
+
+The NMS screenshots come from the NMS web app in mock mode
+(`VITE_USE_MOCKS=true npm run dev` in `web/`), so they show generated demo data only.
 
 ## Deep links
 

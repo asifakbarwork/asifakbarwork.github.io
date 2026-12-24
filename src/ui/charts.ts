@@ -30,9 +30,9 @@ const txt = (x: number, y: number, s: string, cls = 's', anchor = 'middle', d = 
 const wrap = (body: string, label: string) => `<svg class="chart" viewBox="0 0 480 300" role="img" aria-label="${label}">
   <defs>
     <marker id="ah" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M1,1 L9,5 L1,9" fill="none" stroke="#f3e2c7" stroke-opacity=".7" stroke-width="1.5"/></marker>
+      <path class="mk" d="M1,1 L9,5 L1,9" fill="none" stroke-width="1.5"/></marker>
     <marker id="ahh" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M1,1 L9,5 L1,9" fill="none" stroke="#ffb86b" stroke-width="1.5"/></marker>
+      <path class="mk hot" d="M1,1 L9,5 L1,9" fill="none" stroke-width="1.5"/></marker>
   </defs>${body}</svg>`;
 
 function nmsOverview() {
@@ -382,6 +382,68 @@ function events() {
   return wrap(s, 'Event coordination: from the plan to the day');
 }
 
+function xnn() {
+  let s = '';
+  // architecture: every hidden neuron is a whole XGBoost model
+  s += box(8, 50, 58, 40, 'image', { sub: '28×28', d: 0.1 });
+  s += box(84, 44, 88, 52, 'features', { sub: 'pixels · HOG', d: 0.2 });
+  const l1 = [22, 50, 78, 106].map((y) => y + 2);
+  const l2 = [36, 64, 92].map((y) => y + 2);
+  l1.forEach((y, i) => (s += box(204, y, 50, 22, 'XGB', { hot: true, d: 0.4 + i * 0.06 })));
+  l2.forEach((y, i) => (s += box(288, y, 50, 22, 'XGB', { hot: true, d: 0.75 + i * 0.06 })));
+  s += box(368, 46, 104, 50, 'output head', { sub: 'XGBoost or MLP', d: 1 });
+  s += line('M66,70 L82,70', { d: 0.2 });
+  l1.forEach((y, i) => (s += line(`M172,70 L202,${y + 11}`, { d: 0.35 + i * 0.05, arrow: false })));
+  l1.forEach((a) => l2.forEach((b, j) => (s += line(`M254,${a + 11} L286,${b + 11}`, { d: 0.7 + j * 0.05, arrow: false }))));
+  l2.forEach((y, i) => (s += line(`M338,${y + 11} L366,71`, { d: 0.95 + i * 0.04, arrow: false })));
+  s += txt(229, 14, 'layer 1', 's', 'middle', 0.4);
+  s += txt(313, 28, 'layer 2', 's', 'middle', 0.75);
+  s += dot('M172,70 L202,61 L254,61 L286,75 L338,75 L366,71', 2.6, 1.2, 0, 2.5);
+  // the pilot: MNIST accuracy, mean of 3 seeds (5,000 train / 1,500 test)
+  const rows: [string, number, boolean][] = [
+    ['XGBoost', 0.97, false],
+    ['MLP', 0.9678, false],
+    ['Random Forest', 0.9669, false],
+    ['XNN-T', 0.7307, true],
+    ['XNN-H', 0.7047, true],
+  ];
+  s += txt(14, 164, 'PILOT · MNIST ACCURACY · MEAN OF 3 SEEDS', 's', 'start', 1.2);
+  const x0 = 112;
+  const w = 312;
+  rows.forEach(([label, v, hot], i) => {
+    const y = 176 + i * 22;
+    s += txt(x0 - 10, y + 11, label, hot ? 'm hot' : 'm', 'end', 1.3 + i * 0.08);
+    s += `<rect class="track" x="${x0}" y="${y + 2}" width="${w}" height="12" rx="4"/>`;
+    s += `<rect class="fill${hot ? ' hot' : ' mute'}" x="${x0}" y="${y + 2}" width="${(w * v).toFixed(1)}" height="12" rx="4" style="--d:${1.35 + i * 0.08}s"/>`;
+    s += txt(x0 + w + 8, y + 11, `${(v * 100).toFixed(1)}%`, 'm', 'start', 1.5 + i * 0.08);
+  });
+  return wrap(s, 'XNN: layers of XGBoost neurons, and the pilot accuracy on MNIST against baselines');
+}
+
+function curriculum() {
+  // three courses as three tracks of milestones, in the order they are taught
+  const tracks: [string, string, string[]][] = [
+    ['MACHINE LEARNING', '134 videos', ['EDA', 'features', 'regression', 'SVM · trees', 'ensembles', 'clustering']],
+    ['DEEP LEARNING', '84 videos', ['perceptron', 'backprop', 'optimisers', 'CNN', 'RNN · LSTM', 'transformer']],
+    ['GENAI · LANGCHAIN', '21 videos', ['prompts', 'chains', 'RAG', 'tools', 'agent', 'Ollama']],
+  ];
+  let s = '';
+  tracks.forEach(([name, count, steps], t) => {
+    const y = 54 + t * 86;
+    const d = 0.2 + t * 0.5;
+    s += txt(14, y - 22, name, 'm hot', 'start', d);
+    s += txt(466, y - 22, count, 's', 'end', d);
+    s += line(`M20,${y} L460,${y}`, { arrow: false, d });
+    steps.forEach((st, i) => {
+      const x = 32 + i * 83;
+      s += `<circle class="stop${i === steps.length - 1 ? ' hot' : ''}" cx="${x}" cy="${y}" r="5" style="--d:${(d + 0.1 + i * 0.07).toFixed(2)}s"/>`;
+      s += txt(x, y + 22, st, 's', 'middle', d + 0.15 + i * 0.07);
+    });
+    s += dot(`M20,${y} L460,${y}`, 4 + t, d + 0.4, 0, 2.5);
+  });
+  return wrap(s, 'Three CampusX courses: machine learning, deep learning, and generative AI with LangChain');
+}
+
 const builders: Record<ChartKind, () => string> = {
   'nms-overview': nmsOverview,
   'job-life': jobLife,
@@ -397,6 +459,8 @@ const builders: Record<ChartKind, () => string> = {
   'gate-rank': gateRank,
   chess,
   events,
+  xnn,
+  curriculum,
 };
 
 export const chart = (k: ChartKind) => builders[k]();

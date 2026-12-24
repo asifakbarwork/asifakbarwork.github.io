@@ -188,6 +188,14 @@ export class Brain {
   private rim: THREE.ShaderMaterial;
   private spin = -0.7;
   private tilt = new THREE.Vector2();
+  // click-and-drag rotation with inertia
+  private pitch = 0;
+  private velYaw = 0;
+  private velPitch = 0;
+  private dragging = false;
+  private lastDrag = 0;
+  private auto = 1; // share of the slow automatic spin, eased back in after a drag
+  private sinceDrag = 99;
   segmentCount = 0;
 
   constructor(detail: number) {
@@ -321,6 +329,39 @@ export class Brain {
     return (this.group.rotation.x * 180) / Math.PI;
   }
 
+  get isDragging() {
+    return this.dragging;
+  }
+
+  dragStart() {
+    this.dragging = true;
+    this.velYaw = this.velPitch = 0;
+    this.lastDrag = performance.now();
+  }
+
+  /** Rotates by a pointer movement in CSS pixels. */
+  dragBy(dx: number, dy: number) {
+    const now = performance.now();
+    const dt = Math.max(0.008, (now - this.lastDrag) / 1000);
+    this.lastDrag = now;
+    const yaw = dx * 0.0075;
+    const pitch = dy * 0.006;
+    this.spin += yaw;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + pitch, -0.85, 0.85);
+    // smoothed release velocity
+    this.velYaw = THREE.MathUtils.lerp(this.velYaw, yaw / dt, 0.5);
+    this.velPitch = THREE.MathUtils.lerp(this.velPitch, pitch / dt, 0.5);
+  }
+
+  dragEnd() {
+    this.dragging = false;
+    this.sinceDrag = 0;
+    // a pause before letting go means no fling
+    if (performance.now() - this.lastDrag > 90) this.velYaw = this.velPitch = 0;
+    this.velYaw = THREE.MathUtils.clamp(this.velYaw, -9, 9);
+    this.velPitch = THREE.MathUtils.clamp(this.velPitch, -6, 6);
+  }
+
   update(t: number, dt: number, pointer: THREE.Vector2, spinSpeed = 0.11) {
     const u = this.uniforms;
     u.uTime.value = t;
@@ -330,8 +371,21 @@ export class Brain {
     this.scanY = cycle < 0.6 ? -1.0 + (cycle / 0.6) * 1.9 : -2;
     u.uScan.value = this.scanY;
 
-    this.spin += dt * spinSpeed;
-    this.tilt.lerp(pointer, Math.min(1, dt * 2));
-    this.group.rotation.set(0.12 - this.tilt.y * 0.22, this.spin + this.tilt.x * 0.35, 0);
+    if (!this.dragging) {
+      this.sinceDrag += dt;
+      // inertia after a fling
+      this.spin += this.velYaw * dt;
+      this.pitch = THREE.MathUtils.clamp(this.pitch + this.velPitch * dt, -0.85, 0.85);
+      const decay = Math.exp(-dt * 2.6);
+      this.velYaw *= decay;
+      this.velPitch *= decay;
+      // after a while, settle back to the resting pose and the slow spin
+      if (this.sinceDrag > 2.5) this.pitch += (0 - this.pitch) * Math.min(1, dt * 0.9);
+      this.tilt.lerp(pointer, Math.min(1, dt * 2));
+    }
+    const autoTarget = this.dragging || this.sinceDrag < 1.5 ? 0 : 1;
+    this.auto += (autoTarget - this.auto) * Math.min(1, dt * 1.2);
+    this.spin += dt * spinSpeed * this.auto;
+    this.group.rotation.set(0.12 - this.tilt.y * 0.22 + this.pitch, this.spin + this.tilt.x * 0.35, 0);
   }
 }

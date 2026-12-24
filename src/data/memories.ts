@@ -19,7 +19,9 @@ export type ChartKind =
   | 'grades'
   | 'gate-rank'
   | 'chess'
-  | 'events';
+  | 'events'
+  | 'xnn'
+  | 'curriculum';
 
 export interface Metric {
   value: number;
@@ -62,8 +64,11 @@ export interface Memory {
   ongoing?: boolean;
   hub?: boolean;
   parent?: string;
-  /** Slots for photos/certificates that Asif will supply. */
-  gallery?: { src?: string; caption: string }[];
+  /** Photos, certificates and screenshots. `src` is the full-size WebP; a `-sm.webp`
+   *  thumbnail sits beside it. A slot with no src shows "to be added". */
+  gallery?: { src?: string; caption: string; kind?: 'photo' | 'screen' | 'document' }[];
+  /** A line under the gallery, e.g. where screenshots come from. */
+  galleryNote?: string;
   pos: [number, number, number];
 }
 
@@ -75,12 +80,12 @@ export const profile = {
   summary: [
     'I work at Temflo Systems on SCADA, automation and monitoring software. On a 4 MW hydro project I worked on PLC control upgrades, SCADA screens, I/O testing, loop checks and commissioning support.',
     'I also build NMS, a distributed network management system written in Go: the job queue, discovery pipeline, REST API, credential storage and alert engine, validated against real devices in an EVE-NG lab.',
-    'My background is Electrical Engineering, so I am equally comfortable reading a circuit diagram or reviewing a goroutine leak. Outside work I am studying deep learning, currently medical image segmentation on kidney tumour CT data.',
+    'My background is Electrical Engineering, so I am equally comfortable reading a circuit diagram or reviewing a goroutine leak. Outside work I study machine learning: I have worked through CampusX\'s machine learning, deep learning and GenAI courses, I am researching XNN, a network built from XGBoost neurons, and I am learning medical image segmentation on kidney tumour CT data.',
   ],
   email: 'asifakbaraashu@gmail.com',
   github: 'https://github.com/asifakbarwork',
   // Asif to provide. An empty value hides the link everywhere.
-  linkedin: '',
+  linkedin: 'https://www.linkedin.com/in/asif-akbar-26b158222',
   resumePdf: '',
   skills: [
     { group: 'Automation & Control', items: ['PLC (PME platform)', 'HMI/SCADA (Emerson Movicon)', 'Field I/O interfacing', 'Alarm visibility', 'MATLAB/Simulink'] },
@@ -89,7 +94,8 @@ export const profile = {
     { group: 'Backend & Data', items: ['Redis Streams', 'MongoDB', 'VictoriaMetrics', 'Chi router', 'OpenAPI code generation'] },
     { group: 'Networking', items: ['SNMP', 'ICMP raw sockets', 'TCP probing', 'Token-bucket rate limiting', 'Alert state machines'] },
     { group: 'Security & Tooling', items: ['AES-256-GCM envelope encryption', 'JWT middleware', 'Docker', 'GitHub Actions CI', 'golangci-lint', 'Linux capabilities'] },
-    { group: 'ML & Vision', items: ['PyTorch', 'MONAI', 'OpenCV', 'Scikit-learn', 'CNNs', 'Random Forest'] },
+    { group: 'ML & Vision', items: ['PyTorch', 'MONAI', 'OpenCV', 'Scikit-learn', 'XGBoost', 'CNNs', 'Random Forest'] },
+    { group: 'GenAI & Agents', items: ['LangChain', 'RAG', 'Vector stores', 'Tool calling', 'Transformers', 'Ollama'] },
     { group: 'Embedded', items: ['STM32 (ARM Cortex-M3)', 'I²C / UART / SPI', 'Sensor integration'] },
   ],
 };
@@ -135,6 +141,12 @@ export const memories: Memory[] = [
     tech: ['Go', 'Redis Streams', 'MongoDB', 'VictoriaMetrics', 'SNMP', 'ICMP', 'Docker', 'GitHub Actions'],
     tags: ['go', 'redis', 'mongodb', 'networking', 'backend', 'testing', 'temflo'],
     related: ['nms-queue', 'nms-discovery', 'nms-api', 'nms-vault', 'nms-alerts', 'hydro'],
+    gallery: [
+      { src: '/memories/nms/dashboard.webp', kind: 'screen', caption: 'The Dashboard, which I redesigned: alert strip, device states, open alerts and device types' },
+      { src: '/memories/nms/map.webp', kind: 'screen', caption: 'The network map: discovered subnets, their gateways and alert badges' },
+      { src: '/memories/nms/throughput.webp', kind: 'screen', caption: 'Scheduled throughput tests and their last results' },
+    ],
+    galleryNote: 'Screens from the NMS web app, running on generated demo data.',
     pos: [-9, 1, -2],
   },
   {
@@ -189,6 +201,11 @@ export const memories: Memory[] = [
     tech: ['Go', 'ICMP raw sockets', 'TCP probing', 'Docker', 'CAP_NET_RAW', 'CI'],
     tags: ['go', 'networking', 'docker', 'ci', 'temflo'],
     related: ['nms', 'nms-queue'],
+    gallery: [
+      { src: '/memories/nms/inventory.webp', kind: 'screen', caption: 'What discovery finds: every device, its address, vendor, type, SNMP status and where its data came from' },
+      { src: '/memories/nms/settings-ranges.webp', kind: 'screen', caption: 'Network ranges detected on the worker hosts: the input to each sweep, with too-large and public ranges off by default' },
+    ],
+    galleryNote: 'Screens from the NMS web app, running on generated demo data.',
     pos: [-9.6, 5.6, -4.8],
   },
   {
@@ -246,6 +263,10 @@ export const memories: Memory[] = [
     tech: ['Go', 'AES-256-GCM', 'MongoDB transactions', 'SNMP'],
     tags: ['go', 'security', 'mongodb', 'temflo'],
     related: ['nms', 'nms-api'],
+    gallery: [
+      { src: '/memories/nms/settings-credentials.webp', kind: 'screen', caption: 'Credentials in settings: tried device, then subnet, then global; secrets are write-only and can be tested live' },
+    ],
+    galleryNote: 'Screens from the NMS web app, running on generated demo data.',
     pos: [-5.6, -1.6, 0.8],
   },
   {
@@ -273,6 +294,11 @@ export const memories: Memory[] = [
     tech: ['Go', 'MongoDB', 'React', 'TypeScript', 'Circuit breaker', 'EVE-NG'],
     tags: ['go', 'networking', 'reliability', 'mongodb', 'alarms', 'temflo'],
     related: ['nms', 'hydro'],
+    gallery: [
+      { src: '/memories/nms/alerts.webp', kind: 'screen', caption: 'The Alerts page I built: tabs by state, severity, who acknowledged it, and AIMS sync' },
+      { src: '/memories/nms/alerts-history.webp', kind: 'screen', caption: 'Alert history: every event, with time to acknowledge and time to resolve' },
+    ],
+    galleryNote: 'Screens from the NMS web app, running on generated demo data.',
     pos: [-12.6, -2, -3.8],
   },
   {
@@ -307,8 +333,8 @@ export const memories: Memory[] = [
     region: 'experience',
     title: 'Autonomous rover, IISc Bengaluru',
     label: 'IISc internship',
-    org: 'Robotics & Control Systems, IISc Bengaluru',
-    role: 'Engineering Intern',
+    org: 'Department of Chemical Engineering, IISc Bengaluru',
+    role: 'Robotics & Control Systems Intern',
     dates: 'Dec 2024 — Jan 2025',
     year: '2024',
     summary: 'Sensors, control logic and models for an autonomous rover.',
@@ -327,6 +353,7 @@ export const memories: Memory[] = [
     tech: ['MATLAB', 'Simulink', 'Sensors', 'Control systems', 'BOM'],
     tags: ['control', 'embedded', 'matlab', 'hardware'],
     related: ['battery', 'hydro'],
+    gallery: [{ src: '/memories/iisc/certificate.webp', kind: 'document', caption: 'Internship certificate, Department of Chemical Engineering, IISc' }],
     pos: [-1.8, -2.6, -6],
   },
 
@@ -340,22 +367,23 @@ export const memories: Memory[] = [
     org: 'ZHCET, Aligarh Muslim University',
     dates: '2025 — 2026',
     year: '2026',
-    award: '3rd Best Project · Expo 2.0, ZHCET AMU (2026)',
+    award: '3rd Rank, Electrical Engineering · Project Expo 2.0, ZHCET AMU (May 2026)',
     summary: 'Real-time battery monitoring on an STM32, with a machine-learning estimate of battery health.',
     question: 'Can a small microcontroller watch a battery in real time, protect it from faults, and tell you how healthy it still is?',
     did: [
       'Monitored voltage, current and temperature in real time with an INA219 over I²C and a DHT11, with relay-based load cut-off on fault conditions.',
       'Estimated state of charge by Coulomb counting.',
       'Trained a Random Forest Regressor on NASA PCOE battery-ageing data to predict State-of-Health, displayed on an LCD.',
+      'Built the prototype: an STM32F103C8T6 programmed over ST-Link, a 3S 18650 Li-ion pack with its protection board, an LM2596 buck converter and a 16×2 I²C LCD.',
     ],
     outcome: [
       'State-of-Health prediction reached R² = 0.94 with MAE under 0.2% on the test set.',
-      'Awarded 3rd Best Project at Expo 2.0, ZHCET AMU (2026).',
+      'Ranked third in the Electrical Engineering department at Project Expo ZHCET 2025-26 (Expo 2.0), held on 23 May 2026.',
     ],
     metrics: [
       { value: 0.94, decimals: 2, label: 'R² for State-of-Health' },
       { value: 0.2, decimals: 1, prefix: '< ', suffix: '%', label: 'mean absolute error' },
-      { value: 3, suffix: 'rd', label: 'best project, Expo 2.0' },
+      { value: 3, suffix: 'rd', label: 'rank, EE dept · Expo 2.0' },
     ],
     chart: 'battery',
     chartCaption: 'Sensors over I²C into the STM32, which protects the load and shows SoC and SOH.',
@@ -363,9 +391,9 @@ export const memories: Memory[] = [
     tags: ['embedded', 'ml', 'python', 'hardware', 'electrical', 'amu'],
     related: ['iisc', 'amu', 'kidney'],
     gallery: [
-      { caption: 'Award certificate' },
-      { caption: 'The hardware' },
-      { caption: 'At Expo 2.0' },
+      { src: '/memories/battery/hardware.webp', kind: 'photo', caption: 'The working prototype: STM32, INA219, DHT11, 3S Li-ion pack and LCD' },
+      { src: '/memories/battery/expo-stall.webp', kind: 'photo', caption: 'Stall EE-12 at Project Expo 2.0, ZHCET, with the poster and project report' },
+      { src: '/memories/battery/certificate.webp', kind: 'document', caption: 'Certificate of Excellence: third rank, Electrical Engineering' },
     ],
     pos: [7.4, 2.2, 2.6],
   },
@@ -392,8 +420,42 @@ export const memories: Memory[] = [
     chartCaption: 'The baseline: a U-Net that maps a CT slice to a segmentation mask. Still forming.',
     tech: ['Python', 'PyTorch', 'MONAI', 'U-Net', 'Diffusion models'],
     tags: ['ml', 'python', 'deep-learning'],
-    related: ['battery'],
+    related: ['battery', 'xnn', 'campusx'],
     pos: [11.6, 5.6, -1.6],
+  },
+  {
+    id: 'xnn',
+    region: 'projects',
+    title: 'XNN: a network built from XGBoost neurons',
+    label: 'XNN research',
+    role: 'Independent research',
+    org: 'Personal research prototype',
+    dates: 'Nov 2026',
+    year: '2026',
+    summary: 'What if every neuron in a network were a whole gradient-boosted tree model? A layered architecture where each hidden neuron is its own XGBoost regressor.',
+    question: 'Can layers of tree models learn useful representations of an image, the way layers of neurons do, without a CNN anywhere in the pipeline?',
+    did: [
+      'Designed and built XNN in Python: each hidden neuron is a scalar-output XGBoost regressor, and the neurons\' outputs are concatenated layer by layer, with full or sparse connectivity and an XGBoost (XNN-T) or MLP (XNN-H) output head.',
+      'Gave every neuron its own training target, a mix of a projection of the labels and a random projection of its input, so neurons learn different things.',
+      'Fed it deterministic image features only (pixels, HOG and patch statistics), and trained each layer on out-of-fold predictions.',
+      'Wrote down where layer-wise out-of-fold training can still leak, and the strict nested cross-fitting a publishable result would need.',
+    ],
+    outcome: [
+      'Ran a three-seed pilot on MNIST and Fashion-MNIST (5,000 training and 1,500 test images each) against MLP, Random Forest and XGBoost baselines. XNN-T reached 73.1% and 72.6%, well below XGBoost\'s 97.0% and 87.5%: an honest negative first result.',
+      'Followed it with diagnostics on one-vs-rest objectives, cross-fitting, bootstrap and holdout stacking, and wrote a method specification, an experimental protocol and a manuscript outline that make no novelty claim before a literature review.',
+    ],
+    metrics: [
+      { value: 73.1, decimals: 1, suffix: '%', label: 'XNN-T, MNIST pilot' },
+      { value: 97, decimals: 1, suffix: '%', label: 'XGBoost baseline, same split' },
+      { value: 3, label: 'seeds behind every number' },
+      { value: 2178, label: 'features per image' },
+    ],
+    chart: 'xnn',
+    chartCaption: 'Each hidden neuron is a whole XGBoost model. Below: the pilot\'s MNIST accuracy, mean of three seeds.',
+    tech: ['Python', 'XGBoost', 'scikit-learn', 'scikit-image', 'NumPy', 'pandas', 'pytest', 'Google Colab'],
+    tags: ['ml', 'python', 'research', 'xgboost'],
+    related: ['campusx', 'battery', 'kidney'],
+    pos: [12.8, 0.2, 1.4],
   },
 
   // ───────────────────────── Learning ─────────────────────────
@@ -412,7 +474,7 @@ export const memories: Memory[] = [
       'Intermediate (CBSE), 2021, and Matriculation (CBSE), 2019.',
     ],
     outcome: [
-      'Graduated with a CGPA of 8.2, with a final-year project that won 3rd Best Project at Expo 2.0.',
+      'Graduated with a CGPA of 8.2; my final-year project ranked third in the department at Project Expo 2.0.',
     ],
     metrics: [
       { value: 8.2, decimals: 1, label: 'CGPA, B.Tech', suffix: ' / 10' },
@@ -453,6 +515,44 @@ export const memories: Memory[] = [
     tags: ['electrical', 'amu'],
     related: ['amu'],
     pos: [7, -7.2, 3],
+  },
+
+  {
+    id: 'campusx',
+    region: 'learning',
+    title: 'Machine learning, deep learning and GenAI, self-taught',
+    label: 'ML · DL · GenAI',
+    role: 'Self-study',
+    org: 'CampusX courses on YouTube',
+    dates: 'Self-paced',
+    year: '—',
+    summary: 'Three complete CampusX courses, from what machine learning is to an AI agent that calls tools.',
+    question: 'How do you get from "what is machine learning?" to building an agent that uses tools, and understand every step in between?',
+    did: [
+      '100 Days of Machine Learning: data gathering, EDA and feature engineering, missing data, outliers and PCA; linear and logistic regression with gradient descent from scratch; Naive Bayes, KNN, SVMs and the kernel trick, decision trees; bagging, random forests, AdaBoost, gradient boosting, XGBoost and stacking; clustering, imbalanced data and Optuna tuning.',
+      '100 Days of Deep Learning: perceptrons and backpropagation, optimisers from momentum to Adam, regularisation, batch normalisation and weight initialisation; CNNs and transfer learning; RNNs, LSTMs and GRUs; attention and the full transformer, with self-, multi-head, masked and cross attention.',
+      'Generative AI using LangChain: models, prompts, structured output and parsers, chains and runnables; document loaders, text splitters, vector stores and retrievers for RAG; tools, tool calling and an end-to-end AI agent; local LLMs with Ollama.',
+    ],
+    outcome: [
+      '239 lessons across the three courses.',
+      'The same toolkit runs through my own work: the Random Forest in the battery project, the XGBoost neurons in XNN, and the U-Net on kidney CT.',
+    ],
+    metrics: [
+      { value: 134, label: 'lessons, machine learning' },
+      { value: 84, label: 'lessons, deep learning' },
+      { value: 21, label: 'lessons, GenAI with LangChain' },
+    ],
+    chart: 'curriculum',
+    chartCaption: 'Three courses, each from first principles to a working system.',
+    tech: ['scikit-learn', 'XGBoost', 'pandas', 'Keras', 'Transformers', 'LangChain', 'RAG', 'Tool calling', 'Ollama'],
+    tags: ['ml', 'python', 'deep-learning', 'genai', 'xgboost'],
+    related: ['xnn', 'kidney', 'battery'],
+    links: [
+      { label: '100 Days of ML', href: 'https://www.youtube.com/playlist?list=PLKnIA16_Rmvbr7zKYQuBfsVkjoLcJgxHH' },
+      { label: '100 Days of DL', href: 'https://www.youtube.com/playlist?list=PLKnIA16_RmvYuZauWaPlRTC54KxSNLtNn' },
+      { label: 'GenAI with LangChain', href: 'https://www.youtube.com/playlist?list=PLKnIA16_RmvaTbihpo4MtzVm4XOQa0ER0' },
+    ],
+    pos: [10.2, -4.6, -0.8],
   },
 
   // ───────────────────────── Drive ─────────────────────────

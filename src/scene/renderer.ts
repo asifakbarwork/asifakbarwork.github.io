@@ -24,8 +24,9 @@ export function pickQuality(): Quality {
     : { tier: 'high', dpr: Math.min(devicePixelRatio, 2), bgNeurons: 320, dust: 2600, brainDetail: 52, bloomScale: 1 };
 }
 
-// Colour grade, film grain, vignette, chromatic fringe, the synaptic white flash and the
-// fade to black. uMemory turns on the warm "flashback" look.
+// Colour grade, film grain, vignette, chromatic fringe, the synaptic white flash, the
+// fade to black and a radial zoom blur toward uCenter (the rush of the dive and of a
+// recall). uMemory turns on the warm "flashback" look.
 const GradeShader = {
   uniforms: {
     tDiffuse: { value: null },
@@ -33,6 +34,9 @@ const GradeShader = {
     uFlash: { value: 0 },
     uMemory: { value: 0 },
     uFade: { value: 0 },
+    uZoom: { value: 0 },
+    uSharp: { value: 0.3 },
+    uCenter: { value: new THREE.Vector2(0.5, 0.5) },
     uRes: { value: new THREE.Vector2(1, 1) },
   },
   vertexShader: /* glsl */ `
@@ -41,28 +45,52 @@ const GradeShader = {
   `,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform float uTime, uFlash, uMemory, uFade;
-    uniform vec2 uRes;
+    uniform float uTime, uFlash, uMemory, uFade, uZoom, uSharp;
+    uniform vec2 uRes, uCenter;
     varying vec2 vUv;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    vec3 fringe(vec2 uv, float ca) {
+      vec2 d = uv - 0.5;
+      return vec3(texture2D(tDiffuse, uv + d * ca).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - d * ca).b);
+    }
     void main() {
       vec2 d = vUv - 0.5;
-      float ca = 0.0012 + 0.0045 * uMemory + 0.01 * uFlash;
+      float ca = 0.0045 * uMemory + 0.01 * uFlash + 0.012 * uZoom;
       vec3 col;
-      col.r = texture2D(tDiffuse, vUv + d * ca).r;
-      col.g = texture2D(tDiffuse, vUv).g;
-      col.b = texture2D(tDiffuse, vUv - d * ca).b;
+      if (uZoom > 0.002) {
+        // samples along the line to the centre, jittered so the streaks stay smooth
+        float j = hash(vUv * uRes);
+        vec3 acc = vec3(0.0);
+        for (int i = 0; i < 10; i++) {
+          float k = (float(i) + j) / 10.0;
+          acc += fringe(mix(vUv, uCenter, k * uZoom * 0.22), ca);
+        }
+        col = acc / 10.0;
+      } else {
+        col = fringe(vUv, ca);
+        // light sharpening for crisper fibres; it may brighten detail but darkens a
+        // pixel only by a sliver, so thin lines never get a dark outline
+        vec2 px = 1.0 / uRes;
+        vec3 nb = (texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, vUv - vec2(px.x, 0.0)).rgb
+                + texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb + texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb) * 0.25;
+        col += clamp(col - nb, vec3(-0.01), vec3(1.0)) * uSharp;
+      }
+      // never let an invalid value from any pass reach the screen as a black speck
+      col = clamp(col, 0.0, 64.0);
+      if (col.r != col.r || col.g != col.g || col.b != col.b) col = vec3(0.0);
 
+      // memory grade: shadows fall to deep teal, light turns tangerine, like an old archive screen
       float lum = dot(col, vec3(0.299, 0.587, 0.114));
-      vec3 warm = vec3(lum) * vec3(1.25, 0.92, 0.66);
-      col = mix(col, warm * 0.5, uMemory * 0.85);
+      vec3 split = mix(vec3(0.02, 0.11, 0.12), vec3(1.0, 0.55, 0.22), smoothstep(0.03, 0.55, lum)) * (0.3 + 1.2 * lum);
+      col = mix(col, split * 0.75, uMemory * 0.85);
+      col *= 1.0 - uMemory * 0.07 * (0.5 + 0.5 * sin(gl_FragCoord.y * 3.14159));
 
       float r = length(d * vec2(uRes.x / uRes.y, 1.0));
       float vig = smoothstep(1.05, 0.25, r);
       col *= mix(0.78 + 0.22 * vig, vig * 0.9, uMemory);
 
       float g = hash(vUv * uRes + fract(uTime * 13.0) * 100.0) - 0.5;
-      col += g * (0.018 + 0.05 * uMemory);
+      col += g * (0.008 + 0.05 * uMemory);
 
       col = mix(col, vec3(1.0, 0.97, 0.92), uFlash);
       col *= 1.0 - uFade;
@@ -89,9 +117,15 @@ export class Stage {
     this.renderer.setPixelRatio(q.dpr);
     this.scene.background = new THREE.Color(0x05070d);
 
-    this.composer = new EffectComposer(this.renderer);
+    // the canvas's own antialiasing is lost once post-processing renders into textures,
+    // so the composer gets multisampled targets instead
+    const target = new THREE.WebGLRenderTarget(innerWidth, innerHeight, {
+      type: THREE.HalfFloatType,
+      samples: q.tier === 'high' ? 4 : 2,
+    });
+    this.composer = new EffectComposer(this.renderer, target);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.8, 0.5, 0.16);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.72, 0.34, 0.2);
     this.composer.addPass(this.bloom);
     this.grade = new ShaderPass(GradeShader);
     this.composer.addPass(this.grade);
@@ -105,10 +139,22 @@ export class Stage {
     addEventListener('resize', () => this.resize());
   }
 
-  /** Called by the frame monitor when the device struggles. */
+  private bloomDegraded = false;
+
+  /**
+   * Called by the frame monitor when the device struggles. First the glow is computed at
+   * a lower resolution; then the render resolution steps down, but never below the
+   * screen's own pixels (anything less is stretched and looks soft).
+   */
   degrade() {
-    if (this.dprScale <= 0.6) return false;
-    this.dprScale -= 0.2;
+    if (!this.bloomDegraded) {
+      this.bloomDegraded = true;
+      this.resize();
+      return true;
+    }
+    const floor = Math.max(1, Math.min(devicePixelRatio, 2) * 0.7);
+    if (this.q.dpr * (this.dprScale - 0.15) < floor - 1e-3) return false;
+    this.dprScale -= 0.15;
     this.resize();
     return true;
   }
@@ -120,12 +166,13 @@ export class Stage {
   resize() {
     const w = innerWidth;
     const h = innerHeight;
-    const dpr = Math.max(0.75, this.q.dpr * this.dprScale);
+    const dpr = Math.max(1, this.q.dpr * this.dprScale);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(dpr);
     this.composer.setSize(w, h);
-    this.bloom.resolution.set(w * this.q.bloomScale, h * this.q.bloomScale);
+    const bs = this.q.bloomScale * (this.bloomDegraded ? 0.5 : 1);
+    this.bloom.resolution.set(w * bs, h * bs);
     this.grade.uniforms.uRes.value.set(w * dpr, h * dpr);
     this.labels.setSize(w, h);
     this.camera.aspect = w / h;
